@@ -1,0 +1,155 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package dev.littleoften
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable fun ProgressScreen(run:GoalRun,today:Long,preferences:Preferences,onDay:(Long)->Unit) {
+ val ended=run.ended(today)
+ PageColumn {
+  Space(12)
+  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+   Muted(if(ended) "A chapter to keep" else "A little, often",size=14)
+   Space(12)
+   Heading(run.title,size=30)
+   Space(12)
+   Muted("${pointText(run.total)} gathered. ${pointText((run.target-run.total).coerceAtLeast(0))} to your target.",size=14)
+   Space(6)
+   Muted("${periodLabel(run)} · ${run.target} point target",size=12)
+  }
+  Space(24)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.Bottom) {
+   Heading(if(ended) "Your progress" else "Your pace",size=24)
+   val elapsed=run.elapsed(today)
+   val planned=run.target.toDouble()*elapsed/run.duration
+   Muted(when {run.total>=run.target->"Target reached";ended->"Run ended";today<run.start->"Starts ${shortDate(run.start)}";run.total+0.5>=planned->"On pace";else->"Room to grow"},size=12)
+  }
+  Space(16)
+  PaceVisual(run,today)
+  Space(16)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+   Muted("━  Earned points",size=11)
+   Muted("┄  Target pace",size=11)
+  }
+  if(run.entries.isEmpty()) {Space(20); Muted(if(today<run.start) "Your run begins ${fullDate(run.start)}. You can log your first action then." else "Your first action starts the story. Each point will appear here.",size=13)}
+  Space(24)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+   Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+    Heading(if(ended) "${run.total.toLong()*100/run.target}%" else "${run.remainingDays(today)}",size=30)
+    Muted(if(ended) "of your target" else "days, including today",size=12)
+   }
+   Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+    Heading(if(ended) decimal(run.total.toDouble()/run.duration) else decimal(run.neededPerDay(today)),size=30)
+    Muted(if(ended) "points per day" else "points / day needed",size=12)
+   }
+  }
+  Space(28); HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant); Space(24)
+  RunCalendar(run,today,preferences.mondayFirst,onDay)
+  Space(32); HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant); Space(24)
+  Heading("Daily distribution",size=28)
+  Space(8)
+  val elapsed=run.elapsed(today)
+  Muted(if(elapsed==0) "Your daily rhythm will appear once your run starts." else "The shape of your $elapsed ${if(elapsed==1) "day" else "days"} so far.",size=13)
+  Space(24)
+  run.distribution(today).forEachIndexed { bucket,n ->
+   Row(Modifier.fillMaxWidth().padding(bottom=18.dp).semantics(mergeDescendants=true){contentDescription="${if(bucket==5) "5 or more" else bucket} points: $n days"},verticalAlignment=Alignment.CenterVertically) {
+    Box(Modifier.width(54.dp)) {Muted(if(bucket==5) "5+ pts" else "$bucket ${if(bucket==1) "pt" else "pts"}",size=13)}
+    Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.primary.copy(alpha=.08f),CircleShape)) {
+     if(n>0) Box(Modifier.fillMaxWidth(n.toFloat()/elapsed.coerceAtLeast(1)).fillMaxHeight().background(MaterialTheme.colorScheme.primary,CircleShape))
+    }
+    Box(Modifier.width(64.dp),contentAlignment=Alignment.CenterEnd) {Muted("$n ${if(n==1) "day" else "days"}",size=12)}
+   }
+  }
+  Space(16)
+  val active=run.entries.map{it.day}.distinct().size
+  InfoNote("$active active ${if(active==1) "day" else "days"} · ${run.entries.size} ${if(run.entries.size==1) "entry" else "entries"}\nEvery logged action belongs to this run. Points never carry into the next one.")
+ }
+}
+@Composable private fun PaceVisual(run:GoalRun,today:Long) {
+ val accent=MaterialTheme.colorScheme.primary
+ val fill=MaterialTheme.colorScheme.primaryContainer
+ val elapsed=run.elapsed(today)
+ val maxPoints=maxOf(run.target,run.total,1)
+ Column {
+  Canvas(Modifier.fillMaxWidth().height(174.dp).semantics{contentDescription="${run.total} of ${run.target} points, over ${run.duration} days. ${run.remainingDays(today)} days remaining."}) {
+   val pad=8.dp.toPx(); val w=size.width-pad*2; val h=size.height-pad*2
+   fun pos(day:Int,points:Double)=Offset(pad+w*day/run.duration,pad+h-h*(points/maxPoints).toFloat())
+   val baseline=pos(0,0.0)
+   listOf(0.0,maxPoints/2.0,maxPoints.toDouble()).forEach { pts-> drawLine(accent.copy(alpha=.1f),pos(0,pts),pos(run.duration,pts),1.dp.toPx()) }
+   drawLine(accent.copy(alpha=.45f),baseline,pos(run.duration,run.target.toDouble()),1.5.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(),6.dp.toPx())))
+   val line=Path().apply{moveTo(baseline.x,baseline.y)}
+   var sum=0
+   repeat(elapsed) { index-> sum+=run.dayPoints(run.start+index); val pt=pos(index+1,sum.toDouble());line.lineTo(pt.x,pt.y) }
+   if(elapsed>0) {
+    val area=Path().apply{addPath(line);lineTo(pos(elapsed,0.0).x,baseline.y);close()}
+    drawPath(area,Brush.verticalGradient(listOf(fill.copy(alpha=.8f),fill.copy(alpha=.02f))))
+    drawPath(line,accent,style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+    drawCircle(accent,5.dp.toPx(),pos(elapsed,sum.toDouble()))
+   }
+  }
+  Space(8)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {Muted(shortDate(run.start),size=11);Muted("${shortDate(run.lastDay)} · ${run.target} pts",size=11)}
+ }
+}
+@Composable private fun RunCalendar(run:GoalRun,today:Long,mondayFirst:Boolean,onDay:(Long)->Unit) {
+ val startMonth=YearMonth.from(dayDate(run.start)); val endMonth=YearMonth.from(dayDate(run.lastDay))
+ var monthValue by rememberSaveable(run.id) {mutableStateOf(YearMonth.from(dayDate(today.coerceIn(run.start,run.lastDay))).toString())}
+ val month=YearMonth.parse(monthValue)
+ val accent=MaterialTheme.colorScheme.primary
+ val darkSurface=MaterialTheme.colorScheme.surface.luminance()<.3f
+ val single=if(darkSurface) Color(0xFF73998A) else Color(0xFF7EAA98)
+ val doubled=if(darkSurface) Color(0xFFD0EAD8) else Color(0xFF294F45)
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+  Column(Modifier.weight(1f)) {Heading("Your ${month.month.getDisplayName(java.time.format.TextStyle.FULL,Locale.getDefault())}",size=28);Space(4);Muted("${month.year} · Tap a day to see its entries",size=12)}
+  if(startMonth!=endMonth) {
+   IconButton(onClick={monthValue=month.minusMonths(1).toString()},enabled=month>startMonth){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft,"Previous month")}
+   IconButton(onClick={monthValue=month.plusMonths(1).toString()},enabled=month<endMonth){Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight,"Next month")}
+  }
+ }
+ Space(20)
+ val days=if(mondayFirst) listOf("M","T","W","T","F","S","S") else listOf("S","M","T","W","T","F","S")
+ Row(Modifier.fillMaxWidth()) {days.forEach{Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Muted(it,size=11)}}}
+ Space(8)
+ val offset=if(mondayFirst) month.atDay(1).dayOfWeek.value-1 else month.atDay(1).dayOfWeek.value%7
+ val rows=(offset+month.lengthOfMonth()+6)/7
+ repeat(rows){row->
+  Row(Modifier.fillMaxWidth()) {
+   repeat(7){col->
+    val n=row*7+col-offset+1
+    if(n !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f).height(54.dp)) else {
+     val day=month.atDay(n).toEpochDay();val inRun=day in run.start..run.lastDay;val future=day>today
+     val points=if(inRun) run.dayPoints(day) else 0
+     Column(Modifier.weight(1f).heightIn(min=54.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled=inRun&&!future,role=androidx.compose.ui.semantics.Role.Button){onDay(day)}.semantics(mergeDescendants=true){contentDescription="${fullDate(day)}: ${if(!inRun) "outside this run" else if(future) "upcoming" else pointText(points)}"},horizontalAlignment=Alignment.CenterHorizontally) {
+      Space(4)
+      Box(Modifier.size(32.dp).then(if(day==today&&inRun) Modifier.border(1.dp,accent,CircleShape) else Modifier),contentAlignment=Alignment.Center) {
+       Text("$n",fontFamily=FontFamily.Serif,fontSize=14.sp,color=if(inRun&&!future) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=.5f))
+      }
+      Space(3)
+      Row(Modifier.height(6.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+       repeat(if(inRun&&!future) points.coerceIn(0,3) else 0){dot->Box(Modifier.size(5.dp).background(if(dot<(points-3).coerceIn(0,3)) doubled else single,CircleShape))}
+      }
+      Space(5)
+     }
+    }
+   }
+  }
+ }
+}
