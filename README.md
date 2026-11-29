@@ -2,6 +2,16 @@
 
 An Android app for one meaningful goal at a time. Built with Kotlin Multiplatform and Compose Multiplatform, targeting Android 8.0+ (API 26). The shared module contains the platform-independent scoring model and Android UI/storage integration; `androidApp` is the launcher.
 
+This fork of [roguecat0/goal-lab](https://github.com/roguecat0/goal-lab) adds user accounts and syncing to a self-hosted server (see [Accounts and sync](#accounts-and-sync-optional)).
+
+## Download
+
+**[⬇ Download Little Often for Android (APK)](https://github.com/AggraHub/goal-lab/releases/latest/download/little-often.apk)**, or see all [releases](https://github.com/AggraHub/goal-lab/releases).
+
+To install, open the downloaded file on your phone and allow installing apps from your browser or file manager when Android asks. Requires Android 8.0 or newer. Later versions install over it and keep your data.
+
+The APK includes the address of a test sync server. That address is temporary and may stop working; the app itself keeps working offline, and you can use the app without an account.
+
 ## Using the app
 
 First launch opens onboarding. Give a goal a name and target, configure one or more tasks, and choose this month, 30 days, or custom dates. Each task has its own first-log score each day and one score for every subsequent log that day. Repeat scores may be zero. New runs begin with no entries.
@@ -14,9 +24,25 @@ Settings includes light/dark/system appearance, calendar week start, haptics, JS
 
 ## Data and privacy
 
-DataStore persists the journal atomically in app-private storage. No accounts, network permission, ads, analytics, or sample data. Days use the device's local date; saved entry dates do not shift when the time zone changes. System cloud backup and device transfer are excluded; use the explicit backup action before uninstalling or moving devices.
+DataStore persists the journal atomically in app-private storage. No accounts, ads, analytics, or sample data. The app works fully offline; the network is only used if you connect your own sync server (see below). Days use the device's local date; saved entry dates do not shift when the time zone changes. System cloud backup and device transfer are excluded; use the explicit backup action before uninstalling or moving devices.
 
 Save/restore and CSV export use Android's system document picker; no storage permission is required. Backups include a format marker and schema version. Restore validates the complete document, including task references, dates and the one-active-run limit, before requesting replacement confirmation. Invalid backups leave existing data unchanged. A storage read error is shown without silently clearing the file. Backups are unencrypted files in the location you choose. CSV text is quoted and spreadsheet formula prefixes are neutralized.
+
+## Accounts and sync (optional)
+
+People can log in with a username and password, and their journal is then synced to a small self-hosted server reached through a Cloudflare Tunnel. Each account has its own journal, shared by every device logged in to it. An account is optional: *Continue without an account* keeps the journal on the phone only, and you can log in later from the Welcome screen or Settings → Account.
+
+The app stays local-first: every change is saved on the device first, and then synced shortly afterwards, on every return to the app, when the connection comes back, and every two minutes while it is open. Offline edits sync as soon as the device is back online.
+
+**Logging in and out.** Logging in adds any journal already on the phone to the account; nothing is deleted on either side. Logging out syncs one last time, then removes the journal from the phone, so the next person to log in doesn't see it. If that last sync fails, the app asks before logging out. The phone stores only a session token, never the password. If the server ends the session (for example after a password change), Settings → Account asks for the password again.
+
+**How merging works.** Each device remembers the last version it agreed on with the server. When both sides changed, `mergeJournals` (`shared/src/commonMain/kotlin/dev/littleoften/Sync.kt`) does a three-way merge: runs and entries are matched by id, so entries logged on different phones are all kept and removals propagate; edited fields (title, target, note, preferences) take the changed side, and this device wins when both changed the same field. If two devices started a run offline, the server's run stays active and the other is ended that day. The first sync of a device is a union: nothing is deleted. The server uses optimistic revisions (`409` on a stale write), and the app merges and retries.
+
+**What else changes when you're logged in.** Restoring a backup replaces the account's journal on all its devices. *Delete all data* logs out and clears this phone only; the account keeps its journal. The server keeps the last 50 revisions of each journal as a safety net.
+
+### Running the server
+
+Everything container-related is in [`server/`](server): the sync server in `server/sync/` and a Compose file that runs it next to `cloudflared`. See [`server/README.md`](server/README.md) for the Cloudflare Tunnel setup, managing accounts, and the API. To build the app with your server's address built in, so the login screen doesn't ask for it, add `sync.url=https://goals.example.be` to `local.properties`.
 
 ## Build and run
 

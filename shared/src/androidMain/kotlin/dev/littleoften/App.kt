@@ -37,7 +37,10 @@ import java.time.*
  }
  LittleOftenTheme(dark) {
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-   JournalApp(repository,state)
+   val needsLogin by repository.needsLogin.collectAsStateWithLifecycle()
+   val scope=rememberCoroutineScope()
+   if(needsLogin==true) LoginScreen(repository.builtInUrl,state.data?.onboarded==true,{url,user,password,create->repository.login(url,user,password,create)}){scope.launch{repository.skipLogin()}}
+   else JournalApp(repository,state)
   }
  }
 }
@@ -55,6 +58,10 @@ import java.time.*
   onDispose{lifecycle.lifecycle.removeObserver(observer)}
  }
  LaunchedEffect(Unit){while(true){delay(30_000);today=todayDay()}}
+ // Pick up changes from other devices: on every return to the app, then every two minutes while it's visible.
+ LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){while(true){repository.requestSync();delay(120_000)}}}
+ val account by repository.account.collectAsStateWithLifecycle()
+ val syncStatus by repository.syncStatus.collectAsStateWithLifecycle()
  fun message(text:String,action:String?=null,undo:(suspend()->Unit)?=null) {
   scope.launch {
    snackbar.currentSnackbarData?.dismiss()
@@ -70,6 +77,7 @@ import java.time.*
  var importText by remember{mutableStateOf<String?>(null)}
  var confirmation by remember{mutableStateOf<String?>(null)}
  var deleteRun by remember{mutableStateOf<String?>(null)}
+ var forceLogout by remember{mutableStateOf(false)}
  val backup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
   if(uri!=null) perform {
    val snapshot=repository.state.value.data?:error("Your journal is still loading. Please try again.")
@@ -147,13 +155,18 @@ import java.time.*
    data==null -> Box(Modifier.fillMaxSize().safeDrawingPadding(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
    else -> NavHost(navController=nav,startDestination="home",modifier=Modifier.padding(padding).consumeWindowInsets(padding)) {
     composable("home") {
-     if(!data.onboarded) Box(Modifier.safeDrawingPadding()){WelcomeScreen{newRun()}}
+     if(!data.onboarded) Box(Modifier.safeDrawingPadding()){WelcomeScreen(if(account==null) ({scope.launch{repository.showLogin()}}) else null){newRun()}}
      else if(active!=null) ProgressScreen(active,today,data.preferences){day->dayRunId=active.id;selectedDay=day}
      else {val latest=data.runs.maxByOrNull{it.lastDay};NoActiveRun(latest,{newRun()},{latest?.let{nav.navigate("run/${it.id}")}})}
     }
     composable("runs"){RunsScreen(data,today,{nav.navigate("run/$it")},{newRun()})}
     composable("settings") {
-     SettingsScreen(data,today,{prefs->perform{repository.setPreferences(prefs,data.preferences)}},{nav.navigate("edit")},{confirmation="end"},{backup.launch("Little-Often-${LocalDate.now()}.json")},{restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))},{csv.launch("Little-Often-entries-${LocalDate.now()}.csv")},{confirmation="reset"})
+     SettingsScreen(data,today,{prefs->perform{repository.setPreferences(prefs,data.preferences)}},{nav.navigate("edit")},{confirmation="end"},{backup.launch("Little-Often-${LocalDate.now()}.json")},{restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))},{csv.launch("Little-Often-entries-${LocalDate.now()}.csv")},{confirmation="reset"},
+      account=account,syncStatus=syncStatus,
+      onLogin={scope.launch{repository.showLogin()}},
+      onLogout={perform{try{repository.logout(force=false)}catch(e:SyncException){forceLogout=true}}},
+      onRelogin={password->perform{repository.relogin(password);message("Logged in again")}},
+      onSyncNow={perform{repository.syncNow();message("Journal synced")}})
     }
     composable("setup") {
      SetupScreen(null,data.runs.maxByOrNull{it.lastDay},busy,{nav.popBackStack()}){run->perform{repository.saveRun(run,false);goHome();message("Your new run is ready")}}
@@ -173,10 +186,11 @@ import java.time.*
  if(confirmation!=null) {
   val ending=confirmation=="end"
   val scheduled=ending&&active!=null&&today<active.start
-  AlertDialog(onDismissRequest={confirmation=null},title={Text(if(ending){if(scheduled) "Cancel this run?" else "End this run?"}else "Delete your journal?")},text={Text(if(ending){if(scheduled) "This scheduled run will be removed. You can create a new run whenever you're ready." else "Your progress will be saved in Runs as it stands. You can start fresh whenever you're ready; points won't carry over."} else "All goals, runs, entries, and settings will be permanently removed from this device. Save a backup first if you'd like to keep them.")},confirmButton={TextButton(enabled=!busy,onClick={perform{if(ending){active?.let{if(scheduled)repository.removeRun(it.id) else repository.endRun(it.id)}}else repository.reset();confirmation=null;goHome();message(if(ending) "Run ended" else "Journal cleared")}}){Text(if(ending){if(scheduled) "Cancel run" else "End run"}else "Delete all data",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={confirmation=null}){Text("Keep it")}})
+  AlertDialog(onDismissRequest={confirmation=null},title={Text(if(ending){if(scheduled) "Cancel this run?" else "End this run?"}else "Delete your journal?")},text={Text(if(ending){if(scheduled) "This scheduled run will be removed. You can create a new run whenever you're ready." else "Your progress will be saved in Runs as it stands. You can start fresh whenever you're ready; points won't carry over."} else "All goals, runs, entries, and settings will be permanently removed from this device. Save a backup first if you'd like to keep them."+(if(account!=null) "\n\nYou'll be logged out. Your account keeps its copy on the server." else ""))},confirmButton={TextButton(enabled=!busy,onClick={perform{if(ending){active?.let{if(scheduled)repository.removeRun(it.id) else repository.endRun(it.id)}}else repository.reset();confirmation=null;goHome();message(if(ending) "Run ended" else "Journal cleared")}}){Text(if(ending){if(scheduled) "Cancel run" else "End run"}else "Delete all data",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={confirmation=null}){Text("Keep it")}})
  }
+ if(forceLogout) AlertDialog(onDismissRequest={forceLogout=false},title={Text("Log out without syncing?")},text={Text("Your latest changes couldn't be synced to your account. If you log out now, changes made on this phone since the last sync will be lost.")},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.logout(force=true);forceLogout=false}}){Text("Log out anyway",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={forceLogout=false}){Text("Stay logged in")}})
  if(deleteRun!=null) AlertDialog(onDismissRequest={deleteRun=null},title={Text("Delete this run?")},text={Text("This run and all its entries will be permanently removed. Other runs are kept.")},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.removeRun(deleteRun!!);deleteRun=null;nav.popBackStack();message("Run deleted")}}){Text("Delete run",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={deleteRun=null}){Text("Cancel")}})
- if(importText!=null) AlertDialog(onDismissRequest={importText=null},title={Text("Restore this backup?")},text={Text("This will replace all runs, entries, and settings in your current journal. Save a backup of your current journal first if you want to keep it.")},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.importBackup(importText!!);importText=null;dayRunId=null;logRunId=null;goHome();message("Journal restored")}}){Text("Replace & restore")}},dismissButton={TextButton(onClick={importText=null}){Text("Cancel")}})
+ if(importText!=null) AlertDialog(onDismissRequest={importText=null},title={Text("Restore this backup?")},text={Text("This will replace all runs, entries, and settings in your current journal. Save a backup of your current journal first if you want to keep it."+(if(account!=null) "\n\nYou're logged in, so your account and other devices will be updated to match this backup." else ""))},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.importBackup(importText!!);importText=null;dayRunId=null;logRunId=null;goHome();message("Journal restored")}}){Text("Replace & restore")}},dismissButton={TextButton(onClick={importText=null}){Text("Cancel")}})
  val dayRun=data?.runs?.firstOrNull{it.id==dayRunId}
  if(dayRun!=null&&selectedDay!=null) DaySheet(dayRun,selectedDay!!,today,{dayRunId=null},{logRunId=dayRun.id;logDay=selectedDay;dayRunId=null},{entry->perform{repository.removeEntry(dayRun.id,entry.id);dayRunId=null;message("Entry removed. Daily points updated.","Undo"){repository.restoreEntry(dayRun.id,entry)}}},{entry,note->perform{repository.editNote(dayRun.id,entry.id,note);message("Note saved")}})
  val logRun=data?.runs?.firstOrNull{it.id==logRunId}

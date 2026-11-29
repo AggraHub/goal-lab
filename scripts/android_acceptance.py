@@ -49,6 +49,7 @@ def main():
         adb('shell','run-as',APP,'id') # Refuse to clear a non-debuggable app.
         adb('shell','pm','clear',APP)
     launch()
+    if exists('Continue without an account'):tap('Continue without an account') # builds with a built-in sync server open on login
     expect('Create your goal');shot('welcome')
     tap('Create your goal')
     tap('Continue');expect('Give your goal a name.')

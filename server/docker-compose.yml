@@ -1,0 +1,23 @@
+# Sync server + Cloudflare Tunnel. Nothing is published on the host: cloudflared dials out to
+# Cloudflare and forwards https://<your-hostname> to http://sync:8080 on the private network.
+services:
+  sync:
+    build: ./sync
+    restart: unless-stopped
+    environment:
+      # true: anyone who can reach the server can create an account from the app.
+      # Set to false once your accounts exist (or create them with: docker compose exec sync python app.py adduser <name>).
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+    volumes:
+      - sync-data:/data
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      sync:
+        condition: service_healthy
+volumes:
+  sync-data:

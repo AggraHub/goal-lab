@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import dev.littleoften.App
 import dev.littleoften.JournalRepository
 class LittleOftenApplication : Application() {
-    val journal by lazy { JournalRepository(this) }
+    val journal by lazy { JournalRepository(this, BuildConfig.SYNC_URL.takeIf { it.isNotBlank() }) }
 }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

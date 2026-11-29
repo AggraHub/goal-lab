@@ -22,7 +22,7 @@ import java.time.*
 @Serializable data class TaskDraft(val id:String, val name:String="", val first:String="2",val repeat:String="1")
 @Serializable data class SetupDraft(val title:String="",val target:String="40",val tasks:List<TaskDraft> = listOf(TaskDraft(newId())),val start:Long=todayDay(),val end:Long=LocalDate.now().withDayOfMonth(LocalDate.now().lengthOfMonth()).toEpochDay(),val preset:String="month")
 private val DraftSaver=Saver<SetupDraft,String>(save={JournalJson.encodeToString(it)},restore={JournalJson.decodeFromString(it)})
-@Composable fun WelcomeScreen(onCreate:()->Unit) {
+@Composable fun WelcomeScreen(onLogin:(()->Unit)?=null,onCreate:()->Unit) {
  PageColumn {
   Space(32)
   Surface(shape=CircleShape,color=MaterialTheme.colorScheme.primaryContainer) {
@@ -46,7 +46,8 @@ private val DraftSaver=Saver<SetupDraft,String>(save={JournalJson.encodeToString
   Space(16)
   PrimaryButton("Create your goal",onCreate)
   Space(14)
-  Muted("Just you and your progress. No account needed.",size=12)
+  if(onLogin!=null) TextButton(onClick=onLogin,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Have an account? Log in")}
+  Muted(if(onLogin!=null) "An account is optional. Without one, your journal stays on this phone." else "Just you and your progress. No account needed.",size=12)
  }
 }
 @Composable fun SetupScreen(existing:GoalRun?, template:GoalRun?,busy:Boolean,onBack:()->Unit,onSave:(GoalRun)->Unit) {
