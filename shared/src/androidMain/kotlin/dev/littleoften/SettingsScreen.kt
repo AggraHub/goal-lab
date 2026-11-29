@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-@Composable fun SettingsScreen(data:JournalData,today:Long,onPreferences:(Preferences)->Unit,onEdit:()->Unit,onEnd:()->Unit,onBackup:()->Unit,onRestore:()->Unit,onCsv:()->Unit,onReset:()->Unit,account:Account?=null,syncStatus:SyncStatus=SyncStatus.Off,onLogin:()->Unit={},onLogout:()->Unit={},onRelogin:(String)->Unit={},onSyncNow:()->Unit={}) {
+@Composable fun SettingsScreen(data:JournalData,today:Long,onPreferences:(Preferences)->Unit,onEdit:()->Unit,onEnd:()->Unit,onBackup:()->Unit,onRestore:()->Unit,onCsv:()->Unit,onReset:()->Unit,account:Account?=null,syncStatus:SyncStatus=SyncStatus.Off,onLogin:()->Unit={},onLogout:()->Unit={},onRelogin:(String)->Unit={},onSyncNow:()->Unit={},version:String="",updates:String?=null,onUpdates:()->Unit={}) {
  var appearance by remember{mutableStateOf(false)}
  var accountDialog by remember{mutableStateOf(false)}
  var privacy by remember{mutableStateOf(false)}
@@ -51,11 +51,12 @@ import androidx.compose.ui.unit.dp
   SettingRow(Icons.Outlined.FileUpload,"Restore a backup","Replace this journal with a saved backup",onRestore)
   SettingRow(Icons.Outlined.TableChart,"Export entries as CSV","A spreadsheet-friendly copy of your entries",onCsv,enabled=data.runs.any{it.entries.isNotEmpty()})
   SettingRow(Icons.Outlined.AccountCircle,"Account",accountSummary(account,syncStatus),{if(account==null) onLogin() else accountDialog=true})
+  if(updates!=null) SettingRow(Icons.Outlined.SystemUpdate,"App updates",updates,onUpdates)
   SettingRow(Icons.Outlined.Lock,"Privacy & storage",if(account==null) "Local by design" else "Local first, synced to your account",{privacy=true})
   Space(24);HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant);Space(12)
   SettingRow(Icons.Outlined.DeleteOutline,"Delete all data","Remove this journal and start fresh",onReset,danger=true)
   Space(28)
-  Muted("Little Often",size=14);Muted("Version 1.2 · A little, often.",size=12)
+  Muted("Little Often",size=14);Muted("Version $version · A little, often.",size=12)
  }
  if(appearance) AlertDialog(onDismissRequest={appearance=false},title={Text("Appearance")},text={Column{
   listOf("system" to "Follow system","light" to "Light","dark" to "Dark").forEach{(id,label)->
@@ -63,7 +64,7 @@ import androidx.compose.ui.unit.dp
   }
  }},confirmButton={TextButton(onClick={appearance=false}){Text("Done")}})
  if(accountDialog&&account!=null) AccountDialog(account,syncStatus,onSyncNow,onLogout,onRelogin){accountDialog=false}
- if(privacy) AlertDialog(onDismissRequest={privacy=false},title={Text("Your journal is yours")},text={Text("Little Often stores your journal on this device using Android DataStore. There are no ads or analytics.\n\nAn account is optional. When you're logged in, your journal is sent over HTTPS to your sync server and stored under your account only; your password is never stored on this phone. Logging out or deleting all data removes the journal from this phone; your account keeps its copy.\n\nBackups and CSV exports only leave the app when you save them with Android's file picker. Keep a backup before changing phones or uninstalling.\n\nDays follow your device's local date. Existing entries keep their chosen day if you travel. Each task's first-score rule resets at local midnight.")},confirmButton={TextButton(onClick={privacy=false}){Text("Got it")}})
+ if(privacy) AlertDialog(onDismissRequest={privacy=false},title={Text("Your journal is yours")},text={Text("Little Often stores your journal on this device using Android DataStore. There are no ads or analytics.\n\nAn account is optional. When you're logged in, your journal is sent over HTTPS to your sync server and stored under your account only; your password is never stored on this phone. Logging out or deleting all data removes the journal from this phone; your account keeps its copy.\n\nOnce a day the app asks GitHub whether a newer version has been released. Updates are only installed when you confirm them.\n\nBackups and CSV exports only leave the app when you save them with Android's file picker. Keep a backup before changing phones or uninstalling.\n\nDays follow your device's local date. Existing entries keep their chosen day if you travel. Each task's first-score rule resets at local midnight.")},confirmButton={TextButton(onClick={privacy=false}){Text("Got it")}})
 }
 private fun accountSummary(account:Account?,status:SyncStatus):String = when {
  account==null -> "Not logged in · Log in to sync across devices"

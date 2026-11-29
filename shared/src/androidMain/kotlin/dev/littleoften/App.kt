@@ -25,7 +25,7 @@ import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.time.*
 
-@Composable fun App(repository:JournalRepository) {
+@Composable fun App(repository:JournalRepository,updater:AppUpdater?=null) {
  val state by repository.state.collectAsStateWithLifecycle()
  val data=state.data
  val dark=when(data?.preferences?.appearance){"light"->false;"dark"->true;else->isSystemInDarkTheme()}
@@ -39,12 +39,13 @@ import java.time.*
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
    val needsLogin by repository.needsLogin.collectAsStateWithLifecycle()
    val scope=rememberCoroutineScope()
-   if(needsLogin==true) LoginScreen(repository.builtInUrl,state.data?.onboarded==true,{url,user,password,create->repository.login(url,user,password,create)}){scope.launch{repository.skipLogin()}}
-   else JournalApp(repository,state)
+   if(needsLogin==null) Box(Modifier.fillMaxSize()) // still loading: don't flash the main screen before the login screen
+   else if(needsLogin==true) LoginScreen(repository.builtInUrl,state.data?.onboarded==true,{url,user,password,create->repository.login(url,user,password,create)}){scope.launch{repository.skipLogin()}}
+   else JournalApp(repository,state,updater)
   }
  }
 }
-@Composable private fun JournalApp(repository:JournalRepository,state:StoreState) {
+@Composable private fun JournalApp(repository:JournalRepository,state:StoreState,updater:AppUpdater?) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  val snackbar=remember{SnackbarHostState()}
@@ -61,6 +62,8 @@ import java.time.*
  // Pick up changes from other devices: on every return to the app, then every two minutes while it's visible.
  LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){while(true){repository.requestSync();delay(120_000)}}}
  val account by repository.account.collectAsStateWithLifecycle()
+ var showUpdate by remember{mutableStateOf(false)}
+ val updateState by (updater?.state?:remember{kotlinx.coroutines.flow.MutableStateFlow<UpdateState>(UpdateState.Idle)}).collectAsStateWithLifecycle()
  val syncStatus by repository.syncStatus.collectAsStateWithLifecycle()
  fun message(text:String,action:String?=null,undo:(suspend()->Unit)?=null) {
   scope.launch {
@@ -74,6 +77,8 @@ import java.time.*
   if(busy)return
   scope.launch {busy=true;try{block()}catch(e:Exception){if(e is CancellationException)throw e;message(e.message?.takeIf{it.length<180}?:"Your change could not be saved. Please try again.")}finally{busy=false}}
  }
+ // Once a day on launch: offer a newer release from GitHub.
+ LaunchedEffect(updater){updater?.check()?.let{release->message("Version ${release.version} is available","Update"){showUpdate=true}}}
  var importText by remember{mutableStateOf<String?>(null)}
  var confirmation by remember{mutableStateOf<String?>(null)}
  var deleteRun by remember{mutableStateOf<String?>(null)}
@@ -167,7 +172,8 @@ import java.time.*
       onLogin={scope.launch{repository.showLogin()}},
       onLogout={perform{try{repository.logout(force=false)}catch(e:SyncException){forceLogout=true}}},
       onRelogin={password->perform{repository.relogin(password);message("Logged in again")}},
-      onSyncNow={perform{repository.syncNow();message("Journal synced")}})
+      onSyncNow={perform{repository.syncNow();message("Journal synced")}},
+      version=updater?.currentVersion?:"",updates=updater?.takeIf{it.enabled}?.let{updateSummary(it,updateState)},onUpdates={showUpdate=true})
     }
     composable("setup") {
      SetupScreen(null,data.runs.maxByOrNull{it.lastDay},busy,{nav.popBackStack()}){run->perform{repository.saveRun(run,false);goHome();message("Your new run is ready")}}
@@ -189,6 +195,7 @@ import java.time.*
   val scheduled=ending&&active!=null&&today<active.start
   AlertDialog(onDismissRequest={confirmation=null},title={Text(if(ending){if(scheduled) "Cancel this run?" else "End this run?"}else "Delete your journal?")},text={Text(if(ending){if(scheduled) "This scheduled run will be removed. You can create a new run whenever you're ready." else "Your progress will be saved in Runs as it stands. You can start fresh whenever you're ready; points won't carry over."} else "All goals, runs, entries, and settings will be permanently removed from this device. Save a backup first if you'd like to keep them."+(if(account!=null) "\n\nYou'll be logged out. Your account keeps its copy on the server." else ""))},confirmButton={TextButton(enabled=!busy,onClick={perform{if(ending){active?.let{if(scheduled)repository.removeRun(it.id) else repository.endRun(it.id)}}else repository.reset();confirmation=null;goHome();message(if(ending) "Run ended" else "Journal cleared")}}){Text(if(ending){if(scheduled) "Cancel run" else "End run"}else "Delete all data",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={confirmation=null}){Text("Keep it")}})
  }
+ if(showUpdate&&updater!=null) UpdateDialog(updater){showUpdate=false}
  if(forceLogout) AlertDialog(onDismissRequest={forceLogout=false},title={Text("Log out without syncing?")},text={Text("Your latest changes couldn't be synced to your account. If you log out now, changes made on this phone since the last sync will be lost.")},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.logout(force=true);forceLogout=false}}){Text("Log out anyway",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={forceLogout=false}){Text("Stay logged in")}})
  if(deleteRun!=null) AlertDialog(onDismissRequest={deleteRun=null},title={Text("Delete this run?")},text={Text("This run and all its entries will be permanently removed. Other runs are kept.")},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.removeRun(deleteRun!!);deleteRun=null;nav.popBackStack();message("Run deleted")}}){Text("Delete run",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={deleteRun=null}){Text("Cancel")}})
  if(importText!=null) AlertDialog(onDismissRequest={importText=null},title={Text("Restore this backup?")},text={Text("This will replace all runs, entries, and settings in your current journal. Save a backup of your current journal first if you want to keep it."+(if(account!=null) "\n\nYou're logged in, so your account and other devices will be updated to match this backup." else ""))},confirmButton={TextButton(enabled=!busy,onClick={perform{repository.importBackup(importText!!);importText=null;dayRunId=null;logRunId=null;goHome();message("Journal restored")}}){Text("Replace & restore")}},dismissButton={TextButton(onClick={importText=null}){Text("Cancel")}})

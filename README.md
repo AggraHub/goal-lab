@@ -8,7 +8,9 @@ This fork of [roguecat0/goal-lab](https://github.com/roguecat0/goal-lab) adds us
 
 **[⬇ Download Little Often for Android (APK)](https://github.com/AggraHub/goal-lab/releases/latest/download/little-often.apk)**, or see all [releases](https://github.com/AggraHub/goal-lab/releases).
 
-To install, open the downloaded file on your phone and allow installing apps from your browser or file manager when Android asks. Requires Android 8.0 or newer. Later versions install over it and keep your data.
+To install, open the downloaded file on your phone and allow installing apps from your browser or file manager when Android asks. Requires Android 8.0 or newer.
+
+**Updates:** from version 1.3.0 on, the app checks this repository's releases once a day and offers new versions itself, or tap *Settings → App updates*. You confirm the install in Android's installer; your data is kept. (Version 1.2.0 or older: install 1.3.0 once from the link above.)
 
 The APK includes the address of a test sync server. That address is temporary and may stop working; the app itself keeps working offline, and you can use the app without an account.
 
