@@ -20,15 +20,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/**
- * Log in / create account. [onSubmit] throws with a user-facing message on failure.
- * [hasLocalJournal] changes the skip wording when someone opens this from Settings with a journal already here.
- */
+/** Log in / create account. [onSubmit] throws with a user-facing message on failure. */
 @Composable fun LoginScreen(
     builtInUrl: String?,
-    hasLocalJournal: Boolean,
     onSubmit: suspend (url: String, username: String, password: String, create: Boolean) -> Unit,
-    onSkip: () -> Unit,
 ) {
     var create by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf(builtInUrl ?: "https://") }
@@ -60,7 +55,7 @@ import kotlinx.coroutines.launch
         Space(32)
         Heading(if (create) "Create your\naccount." else "Welcome\nback.", size = 44)
         Space(16)
-        Muted(if (create) "Your goals and entries sync across your devices and stay private to your account." else "Log in to sync your goals and entries across your devices.", size = 16)
+        Muted(if (create) "Join the shared goal, log your conversations with strangers, and see how you rank on the leaderboard." else "Log in to log your conversations and see the leaderboard.", size = 16)
         Space(32)
         val password_ = if (showPassword) VisualTransformation.None else PasswordVisualTransformation()
         if (builtInUrl == null) {
@@ -100,12 +95,5 @@ import kotlinx.coroutines.launch
         TextButton(onClick = { create = !create; error = null; repeat = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (create) "Already have an account? Log in" else "New here? Create an account")
         }
-        Space(24)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Space(8)
-        TextButton(onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (hasLocalJournal) "Not now" else "Continue without an account", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Muted(if (hasLocalJournal) "Logging in adds the journal on this phone to your account." else "Without an account, your journal stays on this phone only. You can log in later from Settings.", size = 12)
     }
 }

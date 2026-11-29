@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,6 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,20 +30,11 @@ import kotlinx.coroutines.launch
  */
 @Composable fun TogetherScreen(
     repository: JournalRepository,
-    account: Account?,
-    onLogin: () -> Unit,
+    account: Account,
+    haptics: Boolean,
     message: (text: String, action: String?, onAction: (suspend () -> Unit)?) -> Unit,
 ) {
-    if (account == null) {
-        PageColumn {
-            Space(16)
-            Heading("Better together.", size = 32); Space(12)
-            Muted("Join shared goals with everyone on your server and see how you're all doing on the leaderboard. You need an account for this.", size = 16)
-            Space(28)
-            PrimaryButton("Log in or create an account", onLogin, icon = Icons.AutoMirrored.Outlined.Login)
-        }
-        return
-    }
+    val haptic = LocalHapticFeedback.current
     var period by rememberSaveable { mutableStateOf("month") }
     var overview by remember { mutableStateOf<SharedOverview?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -75,6 +67,7 @@ import kotlinx.coroutines.launch
                 TodayCard(goal, busy) {
                     act {
                         val logged = repository.logShared(goal.id)
+                        if (haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         load()
                         message("Nice! +${goal.pointsPerLog} · ${logged.today} of ${goal.maxPerDay} today", "Undo") {
                             repository.undoShared(goal.id, logged.id); reload++

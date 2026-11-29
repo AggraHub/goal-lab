@@ -31,6 +31,13 @@ class SessionExpiredException : SyncException("Your session has ended. Log in ag
 )
 @Serializable data class LeaderboardRow(val username: String, val points: Int, val isMe: Boolean = false)
 @Serializable data class SharedOverview(val day: Long, val goals: List<SharedGoal>)
+/** One person's progress on a shared goal for the month containing [monthStart]. */
+@Serializable data class SharedHistory(
+    val goal: SharedGoal, val today: Long, val monthStart: Long, val monthEnd: Long, val days: List<DayCount> = emptyList(),
+    val monthPoints: Int = 0, val rank: Int = 1, val members: Int = 1, val allTimePoints: Int = 0,
+    val activeDays: Int = 0, val streak: Int = 0, val bestStreak: Int = 0,
+)
+@Serializable data class DayCount(val day: Long, val count: Int)
 @Serializable data class SharedLogged(val id: String = "", val today: Int = 0)
 @Serializable private data class SharedLog(val day: Long)
 
@@ -56,6 +63,12 @@ class SyncClient(private val url: String, private val token: String? = null) {
 
     fun shared(day: Long, period: String): SharedOverview {
         val (code, body) = request("GET", "/v1/shared?day=$day&period=$period", null)
+        if (code != 200) fail(code, body)
+        return JournalJson.decodeFromString(body)
+    }
+
+    fun history(goalId: String, today: Long, monthDay: Long): SharedHistory {
+        val (code, body) = request("GET", "/v1/shared/$goalId/history?day=$today&month=$monthDay", null)
         if (code != 200) fail(code, body)
         return JournalJson.decodeFromString(body)
     }

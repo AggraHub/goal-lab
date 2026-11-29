@@ -17,44 +17,23 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-@Composable fun SettingsScreen(data:JournalData,today:Long,onPreferences:(Preferences)->Unit,onEdit:()->Unit,onEnd:()->Unit,onBackup:()->Unit,onRestore:()->Unit,onCsv:()->Unit,onReset:()->Unit,account:Account?=null,syncStatus:SyncStatus=SyncStatus.Off,onLogin:()->Unit={},onLogout:()->Unit={},onRelogin:(String)->Unit={},onSyncNow:()->Unit={},version:String="",updates:String?=null,onUpdates:()->Unit={}) {
+@Composable fun SettingsScreen(preferences:Preferences,onPreferences:(Preferences)->Unit,account:Account,syncStatus:SyncStatus,onLogout:()->Unit,onRelogin:(String)->Unit,onSyncNow:()->Unit,version:String="",updates:String?=null,onUpdates:()->Unit={}) {
  var appearance by remember{mutableStateOf(false)}
  var accountDialog by remember{mutableStateOf(false)}
  var privacy by remember{mutableStateOf(false)}
- val preferences=data.preferences
- val run=data.active(today)
  PageColumn {
   Space(16)
   Heading("Make it yours.",size=32);Space(12)
   Muted("A few thoughtful settings. Everything else can stay simple.")
   Space(32)
-  if(run!=null) {
-   Heading("Your goal",size=24);Space(16)
-   Surface(shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surfaceContainerLow) {
-    Column(Modifier.padding(20.dp)) {
-     Text(run.title,style=MaterialTheme.typography.titleMedium)
-     Space(6);Muted("${run.target} points · ${periodLabel(run)}",size=13)
-     Space(16)
-     run.tasks.forEach{RuleLine(it);Space(12)}
-     OutlinedButton(onClick=onEdit,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(Icons.Outlined.Edit,null);Spacer(Modifier.width(8.dp));Text("Edit goal")}
-     TextButton(onClick=onEnd,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(today<run.start) "Cancel scheduled run" else "End this run",color=MaterialTheme.colorScheme.error)}
-    }
-   }
-   Space(32)
-  }
   Heading("Everyday preferences",size=24);Space(12)
   SettingRow(Icons.Outlined.Palette,"Appearance",when(preferences.appearance){"light"->"Light";"dark"->"Dark";else->"Follow system"},{appearance=true})
   SettingToggle(Icons.Outlined.CalendarViewWeek,"Week starts on Monday",if(preferences.mondayFirst) "Monday through Sunday" else "Sunday through Saturday",preferences.mondayFirst){onPreferences(preferences.copy(mondayFirst=it))}
   SettingToggle(Icons.Outlined.TouchApp,"Haptic feedback","A gentle confirmation when you log",preferences.haptics){onPreferences(preferences.copy(haptics=it))}
-  Space(28);Heading("Your journal",size=24);Space(12)
-  SettingRow(Icons.Outlined.FileDownload,"Save a backup","All runs, entries, notes, and settings",onBackup)
-  SettingRow(Icons.Outlined.FileUpload,"Restore a backup","Replace this journal with a saved backup",onRestore)
-  SettingRow(Icons.Outlined.TableChart,"Export entries as CSV","A spreadsheet-friendly copy of your entries",onCsv,enabled=data.runs.any{it.entries.isNotEmpty()})
-  SettingRow(Icons.Outlined.AccountCircle,"Account",accountSummary(account,syncStatus),{if(account==null) onLogin() else accountDialog=true})
+  Space(28);Heading("Account and app",size=24);Space(12)
+  SettingRow(Icons.Outlined.AccountCircle,"Account",accountSummary(account,syncStatus),{accountDialog=true})
   if(updates!=null) SettingRow(Icons.Outlined.SystemUpdate,"App updates",updates,onUpdates)
-  SettingRow(Icons.Outlined.Lock,"Privacy & storage",if(account==null) "Local by design" else "Local first, synced to your account",{privacy=true})
-  Space(24);HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant);Space(12)
-  SettingRow(Icons.Outlined.DeleteOutline,"Delete all data","Remove this journal and start fresh",onReset,danger=true)
+  SettingRow(Icons.Outlined.Lock,"Privacy","What is stored, and where",{privacy=true})
   Space(28)
   Muted("Little Often",size=14);Muted("Version $version · A little, often.",size=12)
  }
@@ -63,11 +42,11 @@ import androidx.compose.ui.unit.dp
    Row(Modifier.fillMaxWidth().clickable{onPreferences(preferences.copy(appearance=id));appearance=false}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){RadioButton(selected=preferences.appearance==id,onClick=null);Spacer(Modifier.width(12.dp));Text(label)}
   }
  }},confirmButton={TextButton(onClick={appearance=false}){Text("Done")}})
- if(accountDialog&&account!=null) AccountDialog(account,syncStatus,onSyncNow,onLogout,onRelogin){accountDialog=false}
- if(privacy) AlertDialog(onDismissRequest={privacy=false},title={Text("Your journal is yours")},text={Text("Little Often stores your journal on this device using Android DataStore. There are no ads or analytics.\n\nAn account is optional. When you're logged in, your journal is sent over HTTPS to your sync server and stored under your account only; your password is never stored on this phone. Logging out or deleting all data removes the journal from this phone; your account keeps its copy.\n\nOnce a day the app asks GitHub whether a newer version has been released. Updates are only installed when you confirm them.\n\nBackups and CSV exports only leave the app when you save them with Android's file picker. Keep a backup before changing phones or uninstalling.\n\nDays follow your device's local date. Existing entries keep their chosen day if you travel. Each task's first-score rule resets at local midnight.")},confirmButton={TextButton(onClick={privacy=false}){Text("Got it")}})
+ if(accountDialog) AccountDialog(account,syncStatus,onSyncNow,onLogout,onRelogin){accountDialog=false}
+ if(privacy) AlertDialog(onDismissRequest={privacy=false},title={Text("Your data")},text={Text("There are no ads or analytics.\n\nYour conversations are logged on your sync server under your account, over HTTPS. Everyone with an account on that server sees your username and points on the leaderboard; nothing else about your entries is shared. Your password is never stored on this phone.\n\nYour settings are kept on this phone and synced to your account. Logging out removes them from this phone.\n\nOnce a day the app asks GitHub whether a newer version has been released. Updates are only installed when you confirm them.\n\nDays follow your phone's local date.")},confirmButton={TextButton(onClick={privacy=false}){Text("Got it")}})
 }
 private fun accountSummary(account:Account?,status:SyncStatus):String = when {
- account==null -> "Not logged in · Log in to sync across devices"
+ account==null -> "Not logged in"
  status is SyncStatus.Syncing -> "${account.username} · Syncing…"
  status is SyncStatus.SessionExpired -> "${account.username} · Log in again to keep syncing"
  status is SyncStatus.Failed -> "${account.username} · ${status.message}"
@@ -84,7 +63,7 @@ private fun accountSummary(account:Account?,status:SyncStatus):String = when {
    Text("The server ended this phone's session, for example after a password change. Enter your password to keep syncing.")
    Space(12)
    OutlinedTextField(password,{password=it},label={Text("Password")},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
-  } else Text("Changes sync shortly after you make them, when you open the app, and when your connection comes back. Logging out removes the journal from this phone; your account keeps it.")
+  } else Text("Your settings sync to your account. Logging out removes them from this phone; your account keeps them.")
  }},confirmButton={
   if(expired) TextButton(enabled=password.isNotEmpty(),onClick={onRelogin(password);onDismiss()}){Text("Log in")}
   else TextButton(enabled=status!=SyncStatus.Syncing,onClick={onSyncNow();onDismiss()}){Text("Sync now")}

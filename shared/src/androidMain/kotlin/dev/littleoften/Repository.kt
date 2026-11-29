@@ -22,8 +22,8 @@ fun todayDay(): Long = LocalDate.now().toEpochDay()
 fun newId(): String = UUID.randomUUID().toString()
 
 data class StoreState(val data: JournalData? = null, val error: String? = null)
-/** [needsLogin]: no account yet, and the person hasn't chosen to continue without one. */
-data class LoginState(val account: Account?, val loginSkipped: Boolean) { val needsLogin get() = account == null && !loginSkipped }
+/** Who is logged in on this phone ([account] is null when nobody is). */
+data class LoginState(val account: Account?)
 /** [builtInUrl]: sync server baked in at build time (see androidApp/build.gradle.kts), offered on the login screen. */
 class JournalRepository(context: Context, val builtInUrl: String? = null) {
     private val store = context.applicationContext.journalStore
@@ -33,7 +33,7 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
     private val accountUrlKey = stringPreferencesKey("account_url")
     private val accountUserKey = stringPreferencesKey("account_user")
     private val accountTokenKey = stringPreferencesKey("account_token")
-    private val loginSkippedKey = booleanPreferencesKey("login_skipped")
+    private val loginSkippedKey = booleanPreferencesKey("login_skipped") // from versions that allowed skipping login; cleared on login
     private val builtInUrlKey = stringPreferencesKey("account_builtin_url")
     private val syncBaseKey = stringPreferencesKey("sync_base_v1")
     private val syncRevisionKey = longPreferencesKey("sync_revision")
@@ -42,8 +42,8 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
     private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Off)
     val syncStatus: StateFlow<SyncStatus> = _syncStatus
     val account: StateFlow<Account?> = store.data.map { it.readAccount() }.catch { emit(null) }.stateIn(scope, SharingStarted.Eagerly, null)
-    /** Account and login-screen state read together, so the UI never sees one updated without the other. Null while loading. */
-    val session: StateFlow<LoginState?> = store.data.map { LoginState(it.readAccount(), it[loginSkippedKey] == true) }.catch { emit(LoginState(null, true)) }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** Null while loading, so the UI never shows the main screen before knowing whether someone is logged in. */
+    val session: StateFlow<LoginState?> = store.data.map { LoginState(it.readAccount()) }.catch { emit(LoginState(null)) }.stateIn(scope, SharingStarted.Eagerly, null)
     private val retries = MutableStateFlow(0)
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<StoreState> = retries.flatMapLatest {
@@ -134,10 +134,6 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
         }
         retry()
     }
-    /** Use the app without an account (journal stays on this device). */
-    suspend fun skipLogin() { store.edit { it[loginSkippedKey] = true } }
-    /** Show the login screen again, e.g. from Settings. */
-    suspend fun showLogin() { store.edit { it.remove(loginSkippedKey) } }
     // Shared goals live only on the server (they need everyone's entries), so these calls need a connection.
     private suspend fun <T> withAccount(block: (SyncClient) -> T): T = withContext(Dispatchers.IO) {
         val current = account.value ?: throw SyncException("Log in to join shared goals.")
@@ -145,6 +141,7 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
         catch (e: SessionExpiredException) { _syncStatus.value = SyncStatus.SessionExpired; throw e }
     }
     suspend fun sharedOverview(period: String): SharedOverview = withAccount { it.shared(todayDay(), period) }
+    suspend fun sharedHistory(goalId: String, monthDay: Long): SharedHistory = withAccount { it.history(goalId, todayDay(), monthDay) }
     suspend fun logShared(goalId: String): SharedLogged = withAccount { it.logShared(goalId, todayDay()) }
     suspend fun undoShared(goalId: String, entryId: String): SharedLogged = withAccount { it.undoShared(goalId, entryId) }
     /** Pull, merge, and push. Throws [SyncException] with a user-facing message on failure. */
@@ -204,50 +201,6 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
         }
         requestSync()
     }
-    suspend fun saveRun(run: GoalRun, editing: Boolean) = update { data ->
-        run.validated()
-        if (editing) {
-            val old = data.runs.first { it.id==run.id }
-            require(!old.ended(todayDay())) { "This run has ended." }
-            require(old.entries.isEmpty() || (old.tasks==run.tasks && old.start==run.start && old.end==run.end)) { "Scoring and dates stay fixed once entries have been logged." }
-            data.copy(runs=data.runs.map { if(it.id==run.id) run.copy(entries=it.entries,closed=it.closed) else it })
-        } else {
-            require(data.active(todayDay())==null) { "End your current run before starting another." }
-            data.copy(onboarded=true,runs=data.runs+run)
-        }
-    }
-    suspend fun log(runId: String, taskId: String, day: Long, note: String=""): Pair<String,Int> {
-        val id=newId()
-        var awarded=0
-        update { data ->
-            require(data.runs.any { it.id==runId }) { "This run is no longer available." }
-            data.copy(runs=data.runs.map { run ->
-            if(run.id!=runId) run else {
-                require(run.canLog(day,todayDay())) { "Choose a day within your active run, up to today." }
-                require(note.length<=300)
-                awarded=run.nextPoints(taskId,day)
-                run.copy(entries=run.entries+LogEntry(id,taskId,day,(run.entries.maxOfOrNull{it.order}?:0)+1,System.currentTimeMillis(),note.trim()))
-            }
-        }) }
-        return id to awarded
-    }
-    suspend fun removeEntry(runId:String,entryId:String) = update { data ->
-        data.copy(runs=data.runs.map { if(it.id==runId) it.copy(entries=it.entries.filterNot { entry -> entry.id==entryId }) else it })
-    }
-    suspend fun restoreEntry(runId:String,entry:LogEntry) = update { data ->
-        data.copy(runs=data.runs.map { if(it.id==runId && it.entries.none { e->e.id==entry.id }) it.copy(entries=it.entries+entry) else it })
-    }
-    suspend fun editNote(runId:String,entryId:String,note:String) = update { data ->
-        require(note.length<=300)
-        data.copy(runs=data.runs.map { run -> if(run.id==runId) run.copy(entries=run.entries.map { if(it.id==entryId) it.copy(note=note.trim()) else it }) else run })
-    }
-    suspend fun endRun(id:String) = update { data -> data.copy(runs=data.runs.map {
-        if(it.id==id) {
-            require(todayDay()>=it.start) { "A scheduled run can be deleted from Runs before it begins." }
-            it.copy(closed=todayDay().coerceAtMost(it.end))
-        } else it
-    }) }
-    suspend fun removeRun(id:String) = update { data -> data.copy(runs=data.runs.filterNot{it.id==id}) }
     suspend fun setPreferences(preferences:Preferences, previous:Preferences) = update { data ->
         val latest=data.preferences
         data.copy(preferences=latest.copy(
@@ -255,17 +208,5 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
             mondayFirst=if(preferences.mondayFirst!=previous.mondayFirst) preferences.mondayFirst else latest.mondayFirst,
             haptics=if(preferences.haptics!=previous.haptics) preferences.haptics else latest.haptics
         ))
-    }
-    suspend fun importBackup(raw:String) {
-        require(raw.length<=5_000_000) { "Choose a backup smaller than 5 MB." }
-        val data=decodeBackup(raw,todayDay())
-        store.edit { it[key]=JournalJson.encodeToString(data) }
-        retry()
-        requestSync()
-    }
-    /** Clears this device only: it is signed out first, so the account keeps its journal on the server. */
-    suspend fun reset() {
-        account.value?.let { current -> withContext(Dispatchers.IO) { runCatching { SyncClient(current).logout() } } }
-        clearAccount(removeJournal = true)
     }
 }

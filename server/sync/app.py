@@ -9,6 +9,8 @@ Stdlib only. Endpoints (JSON):
   PUT  /v1/journal {baseRevision, data} -> 200 {"revision": n+1} | 409 {"revision", "data"} when stale
   GET  /v1/shared?day=<epoch day>&period=month|all
                                         -> {"goals": [{id, title, description, pointsPerLog, maxPerDay, period, today, leaderboard: [{username, points, isMe}]}]}
+  GET  /v1/shared/<goal>/history?day=<today>&month=<any day in the month>
+                                        -> your per-day counts for that month, points, rank, streaks
   POST /v1/shared/<goal>/entries {day}  -> 200 {id, today} | 409 daily maximum reached
   DELETE /v1/shared/<goal>/entries/<id> -> 200 {today}          (only your own entries)
 Authenticated endpoints need `Authorization: Bearer <token>` from signup/login.
@@ -160,6 +162,35 @@ def shared_overview(user_id, day, period):
     return {"day": day, "goals": goals}
 
 
+def shared_history(goal, user_id, today, month_day):
+    """One person's progress on a shared goal: per-day counts for a month, plus totals and streaks."""
+    start, end = month_range(month_day)
+    counts = dict(db.execute("SELECT day, COUNT(*) FROM shared_entries WHERE goal = ? AND user_id = ? GROUP BY day", (goal["id"], user_id)).fetchall())
+    # Current streak: consecutive days with at least one entry, ending today (or yesterday, if today is still open).
+    streak, d = 0, today if counts.get(today) else today - 1
+    while counts.get(d):
+        streak, d = streak + 1, d - 1
+    best = run = 0
+    previous = None
+    for day in sorted(counts):
+        run = run + 1 if previous == day - 1 else 1
+        best, previous = max(best, run), day
+    ranking = db.execute("""
+        SELECT u.id, COUNT(e.id) FROM users u
+        LEFT JOIN shared_entries e ON e.user_id = u.id AND e.goal = ? AND e.day BETWEEN ? AND ?
+        GROUP BY u.id""", (goal["id"], start, end)).fetchall()
+    mine = next((n for uid, n in ranking if uid == user_id), 0)
+    return {
+        "goal": goal, "today": today, "monthStart": start, "monthEnd": end,
+        "days": [{"day": day, "count": n} for day, n in sorted(counts.items()) if start <= day <= end],
+        "monthPoints": mine * goal["pointsPerLog"],
+        "rank": 1 + sum(1 for _, n in ranking if n > mine), "members": len(ranking),
+        "allTimePoints": sum(counts.values()) * goal["pointsPerLog"],
+        "activeDays": sum(1 for day in counts if start <= day <= end),
+        "streak": streak, "bestStreak": best,
+    }
+
+
 # --- journals -----------------------------------------------------------------
 def current(user_id):
     row = db.execute("SELECT revision, data FROM journals WHERE user_id = ? ORDER BY revision DESC LIMIT 1", (user_id,)).fetchone()
@@ -211,6 +242,24 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/healthz":
             return self.send(200, "ok")
         url = urlsplit(self.path)
+        parts = url.path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["v1", "shared"] and parts[3] == "history":
+            goal = SHARED_GOALS.get(parts[2])
+            if goal is None:
+                return self.send(404, {"error": "not found"})
+            auth = self.user()
+            if not auth:
+                return
+            query = parse_qs(url.query)
+            try:
+                today = check_day(int(query.get("day", [""])[0]))
+                month_day = int(query.get("month", [str(today)])[0])
+            except (ValueError, TypeError):
+                today = None
+            if today is None:
+                return self.send(400, {"error": "Check your phone's date and time."})
+            with lock:
+                return self.send(200, shared_history(goal, auth[0], today, month_day))
         if url.path == "/v1/shared":
             auth = self.user()
             if not auth:

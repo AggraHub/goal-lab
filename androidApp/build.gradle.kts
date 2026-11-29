@@ -45,8 +45,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         // -PversionCode=… / -PversionName=… override these, e.g. to test in-app updates with an older build.
-        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 5
-        versionName = (findProperty("versionName") as String?) ?: "1.4.0"
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 6
+        versionName = (findProperty("versionName") as String?) ?: "1.5.0"
         buildConfigField("String", "SYNC_URL", quoted(syncUrl))
         // GitHub repository whose latest release the app offers as an update (update.repo in local.properties overrides).
         buildConfigField("String", "UPDATE_REPO", quoted(localProps.getProperty("update.repo", "AggraHub/goal-lab").trim()))
