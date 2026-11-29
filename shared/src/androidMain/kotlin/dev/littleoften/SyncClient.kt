@@ -25,6 +25,8 @@ class SessionExpiredException : SyncException("Your session has ended. Log in ag
 /** A goal everyone on the server takes part in, with its leaderboard for [period] ("month" or "all"). */
 @Serializable data class SharedGoal(
     val id: String, val title: String, val description: String = "", val pointsPerLog: Int = 1, val maxPerDay: Int = 1,
+    /** Button text and what one log counts, from the server so goals can be renamed without an app update. */
+    val action: String = "Log it", val unit: String = "time",
     val period: String = "month", val today: Int = 0, val leaderboard: List<LeaderboardRow> = emptyList(),
 )
 @Serializable data class LeaderboardRow(val username: String, val points: Int, val isMe: Boolean = false)

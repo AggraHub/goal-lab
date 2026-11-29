@@ -114,10 +114,13 @@ def record_failure(*keys):
 
 # --- shared goals: one goal everyone takes part in, with a leaderboard -------
 SHARED_GOALS = {
+    # The id is permanent (entries refer to it); title, description and action text can change freely.
     "talk-to-someone": {
         "id": "talk-to-someone",
-        "title": "Talk to someone",
-        "description": "Every real conversation counts: start one, join one, or just say hello.",
+        "title": "Talked with a stranger",
+        "description": "Start a conversation with someone you don't know: a neighbour, a shop assistant, someone at the bus stop.",
+        "action": "I talked with a stranger",
+        "unit": "conversation",
         "pointsPerLog": 1,
         "maxPerDay": 3,
     },

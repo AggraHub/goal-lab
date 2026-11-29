@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
         PageColumn {
             Space(16)
             Heading("Better together.", size = 32); Space(12)
-            Muted("Join shared goals like \"Talk to someone\" and see how everyone is doing on the leaderboard. You need an account for this.", size = 16)
+            Muted("Join shared goals with everyone on your server and see how you're all doing on the leaderboard. You need an account for this.", size = 16)
             Space(28)
             PrimaryButton("Log in or create an account", onLogin, icon = Icons.AutoMirrored.Outlined.Login)
         }
@@ -91,10 +91,10 @@ import kotlinx.coroutines.launch
                 Space(12)
                 Leaderboard(goal.leaderboard)
                 Space(12)
-                Muted("${goal.pointsPerLog} point per conversation, up to ${goal.maxPerDay} a day. Everyone with an account on this server is listed.", size = 12)
+                Muted("${goal.pointsPerLog} point per ${goal.unit}, up to ${goal.maxPerDay} a day. Everyone with an account on this server is listed.", size = 12)
             }
             error != null -> {
-                Heading("Talk to someone", size = 32); Space(12)
+                Heading("Together", size = 32); Space(12)
                 Muted(error!!, size = 15); Space(16)
                 OutlinedButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
             }
@@ -116,7 +116,7 @@ import kotlinx.coroutines.launch
             }
             Space(16)
             val full = goal.today >= goal.maxPerDay
-            PrimaryButton(if (full) "Done for today" else "I talked to someone · +${goal.pointsPerLog}", onLog, enabled = !busy && !full, icon = if (full) Icons.Outlined.Check else Icons.Outlined.Forum)
+            PrimaryButton(if (full) "Done for today" else "${goal.action} · +${goal.pointsPerLog}", onLog, enabled = !busy && !full, icon = if (full) Icons.Outlined.Check else Icons.Outlined.Forum)
             if (full) { Space(8); Muted("That's ${goal.maxPerDay} today, the daily maximum. Come back tomorrow!", size = 13) }
         }
     }

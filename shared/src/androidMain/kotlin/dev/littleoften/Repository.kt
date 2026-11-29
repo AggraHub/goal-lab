@@ -22,6 +22,8 @@ fun todayDay(): Long = LocalDate.now().toEpochDay()
 fun newId(): String = UUID.randomUUID().toString()
 
 data class StoreState(val data: JournalData? = null, val error: String? = null)
+/** [needsLogin]: no account yet, and the person hasn't chosen to continue without one. */
+data class LoginState(val account: Account?, val loginSkipped: Boolean) { val needsLogin get() = account == null && !loginSkipped }
 /** [builtInUrl]: sync server baked in at build time (see androidApp/build.gradle.kts), offered on the login screen. */
 class JournalRepository(context: Context, val builtInUrl: String? = null) {
     private val store = context.applicationContext.journalStore
@@ -40,8 +42,8 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
     private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Off)
     val syncStatus: StateFlow<SyncStatus> = _syncStatus
     val account: StateFlow<Account?> = store.data.map { it.readAccount() }.catch { emit(null) }.stateIn(scope, SharingStarted.Eagerly, null)
-    /** Whether to show the login screen: no account yet, and the person hasn't chosen to continue without one. Null while loading. */
-    val needsLogin: StateFlow<Boolean?> = store.data.map { it.readAccount() == null && it[loginSkippedKey] != true }.catch { emit(false) }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** Account and login-screen state read together, so the UI never sees one updated without the other. Null while loading. */
+    val session: StateFlow<LoginState?> = store.data.map { LoginState(it.readAccount(), it[loginSkippedKey] == true) }.catch { emit(LoginState(null, true)) }.stateIn(scope, SharingStarted.Eagerly, null)
     private val retries = MutableStateFlow(0)
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<StoreState> = retries.flatMapLatest {

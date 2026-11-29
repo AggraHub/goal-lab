@@ -37,15 +37,18 @@ import java.time.*
  }
  LittleOftenTheme(dark) {
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-   val needsLogin by repository.needsLogin.collectAsStateWithLifecycle()
+   val session by repository.session.collectAsStateWithLifecycle()
    val scope=rememberCoroutineScope()
-   if(needsLogin==null) Box(Modifier.fillMaxSize()) // still loading: don't flash the main screen before the login screen
-   else if(needsLogin==true) LoginScreen(repository.builtInUrl,state.data?.onboarded==true,{url,user,password,create->repository.login(url,user,password,create)}){scope.launch{repository.skipLogin()}}
-   else JournalApp(repository,state,updater)
+   val current=session
+   if(current==null) Box(Modifier.fillMaxSize()) // still loading: don't flash the main screen before the login screen
+   else if(current.needsLogin) LoginScreen(repository.builtInUrl,state.data?.onboarded==true,{url,user,password,create->repository.login(url,user,password,create)}){scope.launch{repository.skipLogin()}}
+   else JournalApp(repository,state,updater,startOnTogether=current.account!=null)
   }
  }
 }
-@Composable private fun JournalApp(repository:JournalRepository,state:StoreState,updater:AppUpdater?) {
+@Composable private fun JournalApp(repository:JournalRepository,state:StoreState,updater:AppUpdater?,startOnTogether:Boolean) {
+ // Together is the main page for people with an account; without one it would only ask them to log in.
+ val start=remember{if(startOnTogether) "together" else "home"}
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  val snackbar=remember{SnackbarHostState()}
@@ -115,7 +118,7 @@ import java.time.*
  var selectedDay by rememberSaveable{mutableStateOf<Long?>(null)}
  var logRunId by rememberSaveable{mutableStateOf<String?>(null)}
  var logDay by rememberSaveable{mutableStateOf<Long?>(null)}
- fun goHome(){nav.navigate("home"){popUpTo("home"){inclusive=true};launchSingleTop=true}}
+ fun goHome(){nav.navigate("home"){popUpTo(start){inclusive=start=="home"};launchSingleTop=true}}
  fun newRun(){nav.navigate("setup")}
  fun doLog(run:GoalRun,taskId:String,day:Long,note:String="") {
   perform {
@@ -128,7 +131,7 @@ import java.time.*
  Scaffold(
   contentWindowInsets=WindowInsets(0),
   topBar={
-   if(data!=null&&!onboarding&&route!in listOf("setup","edit")) {
+   if(data!=null&&!(onboarding&&route=="home")&&route!in listOf("setup","edit")) {
     PageBar(when(route){"home"->"Little Often";"together"->"Together";"runs"->"Your runs";"settings"->"Settings";else->"Run details"},if(!main) ({nav.popBackStack()}) else null) {
      if(route=="home"&&active!=null) IconButton(onClick={nav.navigate("edit")}){Icon(Icons.Outlined.Tune,"Edit goal")}
      if(route=="run/{id}") IconButton(onClick={deleteRun=backStack?.arguments?.getString("id")}){Icon(Icons.Outlined.DeleteOutline,"Delete run")}
@@ -136,7 +139,7 @@ import java.time.*
    }
   },
   bottomBar={
-   if(data!=null&&data.onboarded&&main) Column {
+   if(data!=null&&main) Column {
     if(route=="home"&&active!=null&&active.canLog(today,today)) {
      Surface(color=MaterialTheme.colorScheme.background) {
       Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -147,8 +150,8 @@ import java.time.*
      }
     }
     NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainerLow) {
-     listOf(Triple("home","Progress",Icons.Outlined.Insights),Triple("together","Together",Icons.Outlined.Groups),Triple("runs","Runs",Icons.Outlined.AutoStories),Triple("settings","Settings",Icons.Outlined.Settings)).forEach{(destination,label,icon)->
-      NavigationBarItem(selected=route==destination,onClick={nav.navigate(destination){popUpTo("home"){saveState=true};launchSingleTop=true;restoreState=true}},icon={Icon(icon,null)},label={Text(label)})
+     listOf(Triple("together","Together",Icons.Outlined.Groups),Triple("home","Progress",Icons.Outlined.Insights),Triple("runs","Runs",Icons.Outlined.AutoStories),Triple("settings","Settings",Icons.Outlined.Settings)).forEach{(destination,label,icon)->
+      NavigationBarItem(selected=route==destination,onClick={nav.navigate(destination){popUpTo(start){saveState=true};launchSingleTop=true;restoreState=true}},icon={Icon(icon,null)},label={Text(label)})
      }
     }
    }
@@ -158,7 +161,7 @@ import java.time.*
   when {
    state.error!=null -> Box(Modifier.fillMaxSize().safeDrawingPadding(),contentAlignment=Alignment.Center){Column(Modifier.padding(32.dp)){Heading("Let's reopen your journal.");Space(16);Muted(state.error);Space(24);PrimaryButton("Try again",{repository.retry()});Space(12);OutlinedButton(onClick={restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Restore a backup")};TextButton(onClick={confirmation="reset"}){Text("Start fresh")}}}
    data==null -> Box(Modifier.fillMaxSize().safeDrawingPadding(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
-   else -> NavHost(navController=nav,startDestination="home",modifier=Modifier.padding(padding).consumeWindowInsets(padding)) {
+   else -> NavHost(navController=nav,startDestination=start,modifier=Modifier.padding(padding).consumeWindowInsets(padding)) {
     composable("home") {
      if(!data.onboarded) Box(Modifier.safeDrawingPadding()){WelcomeScreen(if(account==null) ({scope.launch{repository.showLogin()}}) else null){newRun()}}
      else if(active!=null) ProgressScreen(active,today,data.preferences){day->dayRunId=active.id;selectedDay=day}

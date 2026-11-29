@@ -36,7 +36,7 @@ People can log in with a username and password, and their journal is then synced
 
 The app stays local-first: every change is saved on the device first, and then synced shortly afterwards, on every return to the app, when the connection comes back, and every two minutes while it is open. Offline edits sync as soon as the device is back online.
 
-**Together: shared goals.** Logged-in users get a *Together* tab with the shared goal "Talk to someone". Tap *I talked to someone* after a conversation: 1 point each, up to 3 a day, with Undo. A leaderboard ranks every account on the server for this month or all time. Shared goals are stored only on the server, so logging them needs a connection.
+**Together: shared goals.** Logged-in users get a *Together* tab with the shared goal "Talked with a stranger". Tap *I talked with a stranger* after a conversation: 1 point each, up to 3 a day, with Undo. A leaderboard ranks every account on the server for this month or all time. Shared goals are stored only on the server, so logging them needs a connection.
 
 **Logging in and out.** Logging in adds any journal already on the phone to the account; nothing is deleted on either side. Logging out syncs one last time, then removes the journal from the phone, so the next person to log in doesn't see it. If that last sync fails, the app asks before logging out. The phone stores only a session token, never the password. If the server ends the session (for example after a password change), Settings → Account asks for the password again.
 
