@@ -136,6 +136,15 @@ class JournalRepository(context: Context, val builtInUrl: String? = null) {
     suspend fun skipLogin() { store.edit { it[loginSkippedKey] = true } }
     /** Show the login screen again, e.g. from Settings. */
     suspend fun showLogin() { store.edit { it.remove(loginSkippedKey) } }
+    // Shared goals live only on the server (they need everyone's entries), so these calls need a connection.
+    private suspend fun <T> withAccount(block: (SyncClient) -> T): T = withContext(Dispatchers.IO) {
+        val current = account.value ?: throw SyncException("Log in to join shared goals.")
+        try { block(SyncClient(current)) }
+        catch (e: SessionExpiredException) { _syncStatus.value = SyncStatus.SessionExpired; throw e }
+    }
+    suspend fun sharedOverview(period: String): SharedOverview = withAccount { it.shared(todayDay(), period) }
+    suspend fun logShared(goalId: String): SharedLogged = withAccount { it.logShared(goalId, todayDay()) }
+    suspend fun undoShared(goalId: String, entryId: String): SharedLogged = withAccount { it.undoShared(goalId, entryId) }
     /** Pull, merge, and push. Throws [SyncException] with a user-facing message on failure. */
     suspend fun syncNow(): Unit = syncMutex.withLock {
         withContext(Dispatchers.IO) {

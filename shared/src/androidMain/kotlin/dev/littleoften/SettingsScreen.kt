@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
   Space(24);HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant);Space(12)
   SettingRow(Icons.Outlined.DeleteOutline,"Delete all data","Remove this journal and start fresh",onReset,danger=true)
   Space(28)
-  Muted("Little Often",size=14);Muted("Version 1.1 · A little, often.",size=12)
+  Muted("Little Often",size=14);Muted("Version 1.2 · A little, often.",size=12)
  }
  if(appearance) AlertDialog(onDismissRequest={appearance=false},title={Text("Appearance")},text={Column{
   listOf("system" to "Follow system","light" to "Light","dark" to "Dark").forEach{(id,label)->

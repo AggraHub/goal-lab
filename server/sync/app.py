@@ -7,7 +7,12 @@ Stdlib only. Endpoints (JSON):
   POST /v1/logout                       -> 200 {}                  (revokes the session token used)
   GET  /v1/journal                      -> {"revision": n, "data": {...} | null}
   PUT  /v1/journal {baseRevision, data} -> 200 {"revision": n+1} | 409 {"revision", "data"} when stale
+  GET  /v1/shared?day=<epoch day>&period=month|all
+                                        -> {"goals": [{id, title, description, pointsPerLog, maxPerDay, period, today, leaderboard: [{username, points, isMe}]}]}
+  POST /v1/shared/<goal>/entries {day}  -> 200 {id, today} | 409 daily maximum reached
+  DELETE /v1/shared/<goal>/entries/<id> -> 200 {today}          (only your own entries)
 Authenticated endpoints need `Authorization: Bearer <token>` from signup/login.
+`day` is the phone's local date as days since 1970-01-01; it must be within a day of the server's date.
 
 Passwords are stored as salted scrypt hashes; session tokens only as SHA-256 hashes.
 The last KEEP_REVISIONS versions of each journal are kept as a safety net.
@@ -29,6 +34,8 @@ import sqlite3
 import sys
 import threading
 import time
+from datetime import date, timedelta
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DB_PATH = os.environ.get("DB_PATH", "/data/little-often.db")
@@ -46,6 +53,8 @@ db.executescript("""
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS journals (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, revision INTEGER NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, revision));
+CREATE TABLE IF NOT EXISTS shared_entries (id TEXT PRIMARY KEY, goal TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS shared_entries_goal_day ON shared_entries (goal, day);
 """)
 
 
@@ -103,6 +112,51 @@ def record_failure(*keys):
             failures[k] = [t for t in failures.get(k, []) if now - t < WINDOW] + [now]
 
 
+# --- shared goals: one goal everyone takes part in, with a leaderboard -------
+SHARED_GOALS = {
+    "talk-to-someone": {
+        "id": "talk-to-someone",
+        "title": "Talk to someone",
+        "description": "Every real conversation counts: start one, join one, or just say hello.",
+        "pointsPerLog": 1,
+        "maxPerDay": 3,
+    },
+}
+EPOCH = date(1970, 1, 1)
+
+
+def check_day(value):
+    """The phone's local date (days since 1970-01-01), allowed within a day of the server's UTC date."""
+    today = (date.today() - EPOCH).days
+    if not isinstance(value, int) or abs(value - today) > 1:
+        return None
+    return value
+
+
+def month_range(day):
+    d = EPOCH + timedelta(days=day)
+    first = d.replace(day=1)
+    following = (first + timedelta(days=32)).replace(day=1)
+    return (first - EPOCH).days, (following - EPOCH).days - 1
+
+
+def count_today(goal, user_id, day):
+    return db.execute("SELECT COUNT(*) FROM shared_entries WHERE goal = ? AND user_id = ? AND day = ?", (goal, user_id, day)).fetchone()[0]
+
+
+def shared_overview(user_id, day, period):
+    goals = []
+    for goal in SHARED_GOALS.values():
+        start, end = month_range(day) if period == "month" else (-10**9, 10**9)
+        rows = db.execute("""
+            SELECT u.id, u.username, COUNT(e.id) FROM users u
+            LEFT JOIN shared_entries e ON e.user_id = u.id AND e.goal = ? AND e.day BETWEEN ? AND ?
+            GROUP BY u.id ORDER BY COUNT(e.id) DESC, u.username""", (goal["id"], start, end)).fetchall()
+        goals.append({**goal, "period": period, "today": count_today(goal["id"], user_id, day),
+                      "leaderboard": [{"username": name, "points": n * goal["pointsPerLog"], "isMe": uid == user_id} for uid, name, n in rows]})
+    return {"day": day, "goals": goals}
+
+
 # --- journals -----------------------------------------------------------------
 def current(user_id):
     row = db.execute("SELECT revision, data FROM journals WHERE user_id = ? ORDER BY revision DESC LIMIT 1", (user_id,)).fetchone()
@@ -153,6 +207,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.send(200, "ok")
+        url = urlsplit(self.path)
+        if url.path == "/v1/shared":
+            auth = self.user()
+            if not auth:
+                return
+            query = parse_qs(url.query)
+            try:
+                day = check_day(int(query.get("day", [""])[0]))
+            except ValueError:
+                day = None
+            period = query.get("period", ["month"])[0]
+            if day is None or period not in ("month", "all"):
+                return self.send(400, {"error": "Check your phone's date and time."})
+            with lock:
+                return self.send(200, shared_overview(auth[0], day, period))
         if self.path != "/v1/journal":
             return self.send(404, {"error": "not found"})
         auth = self.user()
@@ -162,7 +231,51 @@ class Handler(BaseHTTPRequestHandler):
             revision, data = current(auth[0])
         self.send(200, {"revision": revision, "data": data})
 
+    def shared_goal(self, parts):
+        goal = SHARED_GOALS.get(parts[2]) if len(parts) >= 4 and parts[:2] == ["v1", "shared"] and parts[3] == "entries" else None
+        if goal is None:
+            self.send(404, {"error": "not found"})
+        return goal
+
+    def do_DELETE(self):
+        parts = urlsplit(self.path).path.strip("/").split("/")
+        goal = self.shared_goal(parts)
+        if not goal:
+            return
+        if len(parts) != 5:
+            return self.send(404, {"error": "not found"})
+        auth = self.user()
+        if not auth:
+            return
+        with lock:
+            row = db.execute("SELECT day FROM shared_entries WHERE id = ? AND goal = ? AND user_id = ?", (parts[4], goal["id"], auth[0])).fetchone()
+            if not row:
+                return self.send(404, {"error": "That entry was already removed."})
+            db.execute("DELETE FROM shared_entries WHERE id = ?", (parts[4],))
+            self.send(200, {"today": count_today(goal["id"], auth[0], row[0])})
+
     def do_POST(self):
+        if self.path.startswith("/v1/shared/"):
+            parts = urlsplit(self.path).path.strip("/").split("/")
+            goal = self.shared_goal(parts)
+            if not goal:
+                return
+            if len(parts) != 4:
+                return self.send(404, {"error": "not found"})
+            auth = self.user()
+            if not auth:
+                return
+            body = self.body(limit=1_000)
+            day = check_day(body.get("day")) if body else None
+            if day is None:
+                return self.send(400, {"error": "Check your phone's date and time."})
+            with lock:
+                today = count_today(goal["id"], auth[0], day)
+                if today >= goal["maxPerDay"]:
+                    return self.send(409, {"error": f"That's {goal['maxPerDay']} today, the daily maximum. Come back tomorrow!", "today": today})
+                entry_id = secrets.token_hex(12)
+                db.execute("INSERT INTO shared_entries VALUES (?, ?, ?, ?, ?)", (entry_id, goal["id"], auth[0], day, int(time.time())))
+            return self.send(200, {"id": entry_id, "today": today + 1})
         if self.path == "/v1/logout":
             auth = self.user()
             if auth:

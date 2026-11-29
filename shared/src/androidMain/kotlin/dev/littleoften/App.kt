@@ -104,7 +104,7 @@ import java.time.*
  val route=backStack?.destination?.route?:"home"
  val data=state.data
  val active=data?.active(today)
- val main=route in listOf("home","runs","settings")
+ val main=route in listOf("home","together","runs","settings")
  val onboarding=data?.onboarded==false
  var dayRunId by rememberSaveable{mutableStateOf<String?>(null)}
  var selectedDay by rememberSaveable{mutableStateOf<Long?>(null)}
@@ -124,7 +124,7 @@ import java.time.*
   contentWindowInsets=WindowInsets(0),
   topBar={
    if(data!=null&&!onboarding&&route!in listOf("setup","edit")) {
-    PageBar(when(route){"home"->"Little Often";"runs"->"Your runs";"settings"->"Settings";else->"Run details"},if(!main) ({nav.popBackStack()}) else null) {
+    PageBar(when(route){"home"->"Little Often";"together"->"Together";"runs"->"Your runs";"settings"->"Settings";else->"Run details"},if(!main) ({nav.popBackStack()}) else null) {
      if(route=="home"&&active!=null) IconButton(onClick={nav.navigate("edit")}){Icon(Icons.Outlined.Tune,"Edit goal")}
      if(route=="run/{id}") IconButton(onClick={deleteRun=backStack?.arguments?.getString("id")}){Icon(Icons.Outlined.DeleteOutline,"Delete run")}
     }
@@ -142,7 +142,7 @@ import java.time.*
      }
     }
     NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainerLow) {
-     listOf(Triple("home","Progress",Icons.Outlined.Insights),Triple("runs","Runs",Icons.Outlined.AutoStories),Triple("settings","Settings",Icons.Outlined.Settings)).forEach{(destination,label,icon)->
+     listOf(Triple("home","Progress",Icons.Outlined.Insights),Triple("together","Together",Icons.Outlined.Groups),Triple("runs","Runs",Icons.Outlined.AutoStories),Triple("settings","Settings",Icons.Outlined.Settings)).forEach{(destination,label,icon)->
       NavigationBarItem(selected=route==destination,onClick={nav.navigate(destination){popUpTo("home"){saveState=true};launchSingleTop=true;restoreState=true}},icon={Icon(icon,null)},label={Text(label)})
      }
     }
@@ -159,6 +159,7 @@ import java.time.*
      else if(active!=null) ProgressScreen(active,today,data.preferences){day->dayRunId=active.id;selectedDay=day}
      else {val latest=data.runs.maxByOrNull{it.lastDay};NoActiveRun(latest,{newRun()},{latest?.let{nav.navigate("run/${it.id}")}})}
     }
+    composable("together"){TogetherScreen(repository,account,{scope.launch{repository.showLogin()}}){text,action,onAction->message(text,action,onAction)}}
     composable("runs"){RunsScreen(data,today,{nav.navigate("run/$it")},{newRun()})}
     composable("settings") {
      SettingsScreen(data,today,{prefs->perform{repository.setPreferences(prefs,data.preferences)}},{nav.navigate("edit")},{confirmation="end"},{backup.launch("Little-Often-${LocalDate.now()}.json")},{restore.launch(arrayOf("application/json","text/plain","application/octet-stream"))},{csv.launch("Little-Often-entries-${LocalDate.now()}.csv")},{confirmation="reset"},

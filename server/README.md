@@ -77,4 +77,9 @@ All JSON. Authenticated endpoints need `Authorization: Bearer <token>`, where th
 - `POST /v1/logout` → revokes this token
 - `GET /v1/journal` → `{revision, data}`
 - `PUT /v1/journal` with `{baseRevision, data}` → `200 {revision}`, or `409 {revision, data}` when `baseRevision` is stale (the app merges and retries)
+- `GET /v1/shared?day=<days since 1970-01-01>&period=month|all` → shared goals with today's count and the leaderboard of every account
+- `POST /v1/shared/<goal>/entries` with `{day}` → `{id, today}`, or `409` at the daily maximum
+- `DELETE /v1/shared/<goal>/entries/<id>` → undo one of your own entries
 - `GET /healthz` → `ok` (no auth)
+
+`day` is the phone's local date and must be within a day of the server's date. Shared goals are defined in `SHARED_GOALS` in `sync/app.py`. "Talk to someone" scores 1 point per conversation, up to 3 per day.

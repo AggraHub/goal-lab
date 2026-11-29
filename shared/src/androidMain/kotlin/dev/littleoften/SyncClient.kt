@@ -22,6 +22,16 @@ sealed interface SyncStatus {
 open class SyncException(message: String) : Exception(message)
 class SessionExpiredException : SyncException("Your session has ended. Log in again to keep syncing.")
 
+/** A goal everyone on the server takes part in, with its leaderboard for [period] ("month" or "all"). */
+@Serializable data class SharedGoal(
+    val id: String, val title: String, val description: String = "", val pointsPerLog: Int = 1, val maxPerDay: Int = 1,
+    val period: String = "month", val today: Int = 0, val leaderboard: List<LeaderboardRow> = emptyList(),
+)
+@Serializable data class LeaderboardRow(val username: String, val points: Int, val isMe: Boolean = false)
+@Serializable data class SharedOverview(val day: Long, val goals: List<SharedGoal>)
+@Serializable data class SharedLogged(val id: String = "", val today: Int = 0)
+@Serializable private data class SharedLog(val day: Long)
+
 @Serializable private data class Credentials(val username: String, val password: String)
 @Serializable private data class Session(val username: String, val token: String)
 
@@ -41,6 +51,24 @@ class SyncClient(private val url: String, private val token: String? = null) {
 
     /** Revokes this device's session on the server. */
     fun logout() { request("POST", "/v1/logout", null) }
+
+    fun shared(day: Long, period: String): SharedOverview {
+        val (code, body) = request("GET", "/v1/shared?day=$day&period=$period", null)
+        if (code != 200) fail(code, body)
+        return JournalJson.decodeFromString(body)
+    }
+
+    fun logShared(goalId: String, day: Long): SharedLogged {
+        val (code, body) = request("POST", "/v1/shared/$goalId/entries", JournalJson.encodeToString(SharedLog(day)))
+        if (code != 200) fail(code, body)
+        return JournalJson.decodeFromString(body)
+    }
+
+    fun undoShared(goalId: String, entryId: String): SharedLogged {
+        val (code, body) = request("DELETE", "/v1/shared/$goalId/entries/$entryId", null)
+        if (code != 200) fail(code, body)
+        return JournalJson.decodeFromString(body)
+    }
 
     fun fetch(): RemoteJournal {
         val (code, body) = request("GET", "/v1/journal", null)
