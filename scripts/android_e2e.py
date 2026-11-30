@@ -46,6 +46,14 @@ def scroll_to(text):
         if text in texts(): return
         adb("shell", "input", "swipe", "540", "1700", "540", "800", "300"); time.sleep(.4)
     raise AssertionError(text)
+def scroll_to_desc(desc):
+    for _ in range(6):
+        if desc in descs(): return
+        adb("shell", "input", "swipe", "540", "1600", "540", "900", "300"); time.sleep(.5)
+    raise AssertionError(f"not found: {desc}; visible: {descs()[:10]}")
+def scroll_top():
+    for _ in range(4): adb("shell", "input", "swipe", "540", "700", "540", "1700", "200")
+    time.sleep(.5)
 def shot(name): SHOTS.mkdir(parents=True, exist_ok=True); (SHOTS / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 def launch(): adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity"); time.sleep(1)
 def ok(message): print("PASS", message, flush=True)
@@ -90,13 +98,15 @@ def main():
     board = {r["username"]: r["points"] for r in api(server, "GET", f"/v1/shared?day={today}&period=month", token=other_token)["goals"][0]["leaderboard"]}
     assert board[me] == 2 and board[other] == 1, board; ok("logging, Undo and the leaderboard agree with the server (2 vs 1)")
 
-    tap("Progress"); wait_for("2 points"); wait_for("this month")
-    month = datetime.date.today().strftime("%B %-d")
-    assert any(d.startswith(month + ": 2 conversations") for d in descs()), descs()
-    assert "#1" in texts() and "1" in texts(), texts(); shot("progress")
-    ok("Progress shows 2 points this month, rank #1, a 1-day streak, and 2 dots today")
-    tap("Previous month"); time.sleep(2); wait_for("0 points"); tap("Next month"); wait_for("2 points"); ok("months can be browsed")
-
+    tap("Progress"); target = goal.get("monthlyTarget") or 30
+    wait_for(f"2 points gathered. {target - 2} points to your target."); wait_for("Your pace")
+    today_label = datetime.date.today().strftime("%b %-d, %Y")
+    shot("progress"); scroll_to_desc(f"{today_label}: 2 points"); shot("progress-calendar")
+    ok("Progress uses the original design: points toward the monthly target, pace, calendar with today's 2 points")
+    tap(f"{today_label}: 2 points"); wait_for("Today, a little at a time."); wait_for("2 points · 2 entries")
+    tap(f"Remove {goal['title']} entry"); time.sleep(2); scroll_top(); wait_for("1 point gathered. " + str(target - 1) + " points to your target.")
+    tap(f"{goal['title']} · +1 pts"); wait_for(f"2 points gathered. {target - 2} points to your target.")
+    ok("the day sheet removes an entry and the bottom button logs one; totals follow")
     tap("Settings"); wait_for("Account"); assert not {"Save a backup", "Export entries as CSV", "Delete all data"} & set(texts()), texts()
     shot("settings"); ok("Settings has no personal-journal options")
     adb("shell", "am", "force-stop", APP); launch(); wait_for(goal["title"]); ok("after a restart the app opens on Together")

@@ -70,7 +70,7 @@ import kotlinx.coroutines.*
  val preferences=state.data?.preferences?:Preferences()
  Scaffold(
   contentWindowInsets=WindowInsets(0),
-  topBar={PageBar(when(route){"progress"->"Your progress";"settings"->"Settings";else->"Together"})},
+  topBar={PageBar(when(route){"progress"->"Little Often";"settings"->"Settings";else->"Together"})},
   bottomBar={
    NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainerLow) {
     listOf(Triple("together","Together",Icons.Outlined.Groups),Triple("progress","Progress",Icons.Outlined.Insights),Triple("settings","Settings",Icons.Outlined.Settings)).forEach{(destination,label,icon)->
@@ -82,7 +82,7 @@ import kotlinx.coroutines.*
  ) { padding ->
   NavHost(navController=nav,startDestination="together",modifier=Modifier.padding(padding).consumeWindowInsets(padding)) {
    composable("together"){TogetherScreen(repository,account,preferences.haptics){text,action,onAction->message(text,action,onAction)}}
-   composable("progress"){SharedProgressScreen(repository,account,preferences.mondayFirst)}
+   composable("progress"){SharedProgressScreen(repository,account,preferences){text,action,onAction->message(text,action,onAction)}}
    composable("settings") {
     SettingsScreen(preferences,{prefs->perform{repository.setPreferences(prefs,preferences)}},
      account=account,syncStatus=syncStatus,

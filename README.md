@@ -19,7 +19,7 @@ The APK includes the address of a test server. That address is temporary and may
 Log in or create an account. The app has three tabs:
 
 - **Together** (opens first): the shared goal "Talked with a stranger". After a conversation with someone you don't know, tap *I talked with a stranger*: 1 point each, up to 3 a day, with Undo. Below it, a leaderboard ranks everyone on the server for this month or all time; your row is highlighted and ties share a rank.
-- **Progress**: your own progress on the shared goal: points this month and your rank, your current streak (days in a row with at least one conversation), points all time, and a month calendar with a dot per conversation. Browse back to earlier months.
+- **Progress**: your own progress on the shared goal this month, in the original Little Often design: points gathered toward the monthly target, a pace chart, days left and points per day needed, a calendar with a dot per point (tap a day to see its entries and remove one), and the daily distribution. The button at the bottom logs a conversation too. Each month starts fresh.
 - **Settings**: appearance (light/dark/system), week start for the calendar, haptic feedback when logging, your account (sync now, log out), app updates, and privacy.
 
 Days use the phone's local date. The shared goal's title, description, button text and scoring are defined on the server, so they can change without an app update.
@@ -52,7 +52,7 @@ To publish a version: raise `versionCode`/`versionName` in `androidApp/build.gra
 
 ## Verification
 
-Host tests cover the sync merge, version comparison, and the journal model. The end-to-end script drives the installed app through UIAutomator against a real server: sign-up, logging with Undo, the leaderboard, Progress (points, rank, streak, calendar, month browsing), Settings, restart and log out.
+Host tests cover the sync merge, version comparison, and the journal model. The end-to-end script drives the installed app through UIAutomator against a real server: sign-up, logging with Undo, the leaderboard, Progress (target, pace, calendar, day sheet, bottom log button), Settings, restart and log out.
 
 ```sh
 python3 scripts/android_e2e.py https://goals.example.be

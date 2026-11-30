@@ -123,6 +123,7 @@ SHARED_GOALS = {
         "description": "Start a conversation with someone you don't know: a neighbour, a shop assistant, someone at the bus stop.",
         "action": "I talked with a stranger",
         "unit": "conversation",
+        "monthlyTarget": 30,  # points per month the Progress page measures your pace against
         "pointsPerLog": 1,
         "maxPerDay": 3,
     },
@@ -180,8 +181,11 @@ def shared_history(goal, user_id, today, month_day):
         LEFT JOIN shared_entries e ON e.user_id = u.id AND e.goal = ? AND e.day BETWEEN ? AND ?
         GROUP BY u.id""", (goal["id"], start, end)).fetchall()
     mine = next((n for uid, n in ranking if uid == user_id), 0)
+    entries = db.execute("SELECT id, day, created_at FROM shared_entries WHERE goal = ? AND user_id = ? AND day BETWEEN ? AND ? ORDER BY created_at, id",
+                         (goal["id"], user_id, start, end)).fetchall()
     return {
         "goal": goal, "today": today, "monthStart": start, "monthEnd": end,
+        "entries": [{"id": entry_id, "day": day, "createdAt": created * 1000} for entry_id, day, created in entries],
         "days": [{"day": day, "count": n} for day, n in sorted(counts.items()) if start <= day <= end],
         "monthPoints": mine * goal["pointsPerLog"],
         "rank": 1 + sum(1 for _, n in ranking if n > mine), "members": len(ranking),

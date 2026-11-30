@@ -82,4 +82,4 @@ All JSON. Authenticated endpoints need `Authorization: Bearer <token>`, where th
 - `DELETE /v1/shared/<goal>/entries/<id>` → undo one of your own entries
 - `GET /healthz` → `ok` (no auth)
 
-`day` is the phone's local date and must be within a day of the server's date. Shared goals are defined in `SHARED_GOALS` in `sync/app.py`. Their title, description, button text (`action`) and `unit` can be changed there without an app update; keep the `id`, which existing entries refer to. "Talked with a stranger" scores 1 point per conversation, up to 3 per day.
+`day` is the phone's local date and must be within a day of the server's date. Shared goals are defined in `SHARED_GOALS` in `sync/app.py`. Their title, description, button text (`action`), `unit`, daily maximum and `monthlyTarget` (the points per month the Progress page measures pace against) can be changed there without an app update; keep the `id`, which existing entries refer to. "Talked with a stranger" scores 1 point per conversation, up to 3 per day.
