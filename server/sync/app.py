@@ -43,13 +43,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DB_PATH = os.environ.get("DB_PATH", "/data/little-often.db")
 PORT = int(os.environ.get("PORT", "8080"))
 ALLOW_SIGNUP = os.environ.get("ALLOW_SIGNUP", "true").lower() in ("1", "true", "yes")
+# WAL is fastest on a local disk; use DELETE when /data is on a network share (NFS/SMB), where WAL's shared memory isn't safe.
+DB_JOURNAL_MODE = os.environ.get("DB_JOURNAL_MODE", "WAL").upper()
+if DB_JOURNAL_MODE not in ("WAL", "DELETE", "TRUNCATE", "PERSIST"):
+    raise SystemExit(f"DB_JOURNAL_MODE must be WAL, DELETE, TRUNCATE or PERSIST, not {DB_JOURNAL_MODE!r}")
 KEEP_REVISIONS = int(os.environ.get("KEEP_REVISIONS", "50"))
 MAX_BODY = 6_000_000
 USERNAME = re.compile(r"^[a-z0-9._-]{3,32}$")
 
+# With the database on a NAS: refuse to start (Docker retries) rather than create an empty database when the share isn't mounted.
+if os.environ.get("REQUIRE_EXISTING_DB", "false").lower() in ("1", "true", "yes") and not os.path.exists(DB_PATH):
+    raise SystemExit(f"{DB_PATH} does not exist. Is the share mounted? (REQUIRE_EXISTING_DB=true)")
+
 lock = threading.Lock()
 db = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
-db.execute("PRAGMA journal_mode=WAL")
+db.execute(f"PRAGMA journal_mode={DB_JOURNAL_MODE}")
 db.execute("PRAGMA foreign_keys=ON")
 db.executescript("""
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at INTEGER NOT NULL);

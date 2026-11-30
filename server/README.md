@@ -69,6 +69,19 @@ The last command prints a temporary `https://*.trycloudflare.com` address. It ch
 - Logs: `docker compose logs -f sync` (request lines only; bodies and tokens are never logged)
 - Back up the database: `docker compose cp sync:/data/little-often.db ./little-often.db`
 
+## Database on a NAS
+
+By default the database is in the Docker volume `sync-data`. To keep it on a NAS share mounted on the host instead (for example NFS at `/mnt/databases`), set this in `.env`:
+
+```sh
+DATA_DIR=/mnt/databases/little-often   # host folder for little-often.db
+DATA_USER=1000:100                     # uid:gid that may write there; NAS shares often ignore group membership
+DB_JOURNAL_MODE=DELETE                 # WAL isn't safe on network shares
+REQUIRE_EXISTING_DB=true               # if the share isn't mounted, don't start with an empty database
+```
+
+To move an existing database there: stop the server (`docker compose stop sync`), copy `/data/little-often.db` out of the container (`docker compose cp sync:/data/little-often.db .`, after switching it to `DELETE` mode so no `-wal` file is left), put it in `DATA_DIR` writable by `DATA_USER`, then `docker compose up -d`. With `REQUIRE_EXISTING_DB=true`, the server keeps restarting until the file is there, so an unmounted share can't silently start a blank database.
+
 ## API
 
 All JSON. Authenticated endpoints need `Authorization: Bearer <token>`, where the token comes from sign-up or login.
