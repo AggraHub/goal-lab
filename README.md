@@ -12,7 +12,7 @@ To install, open the downloaded file on your phone and allow installing apps fro
 
 **Updates:** from version 1.3.0 on, the app checks this repository's releases once a day and offers new versions itself, or tap *Settings → App updates*. You confirm the install in Android's installer; your data is kept. (Version 1.2.0 or older: install the latest version once from the link above.)
 
-The APK includes the address of a test server. That address is temporary and may stop working.
+The APK connects to the Little Often server at `oftenapp.aggra.eu`.
 
 ## Using the app
 
